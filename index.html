@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>EscanerPrecio 🛒</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1b12;
+    --surface: #142019;
+    --card: #1c2e22;
+    --green: #4ade80;
+    --green-dim: #22c55e;
+    --green-glow: rgba(74, 222, 128, 0.15);
+    --amber: #fbbf24;
+    --red: #f87171;
+    --text: #e8f5ec;
+    --muted: #6b8c73;
+    --border: #2a4033;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    max-width: 480px;
+    margin: 0 auto;
+    overflow-x: hidden;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 20px 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 200;
+  }
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.3rem;
+    font-weight: 800;
+    color: var(--green);
+    letter-spacing: -0.5px;
+  }
+  .logo span { color: var(--text); }
+  .total-pill {
+    background: var(--green-glow);
+    border: 1.5px solid var(--green-dim);
+    border-radius: 50px;
+    padding: 6px 16px;
+    font-family: 'Syne', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--green);
+    transition: all 0.3s;
+  }
+  .total-pill.bump { transform: scale(1.15); }
+
+  /* ── CAMERA SECTION ── */
+  .camera-section {
+    padding: 16px 16px 8px;
+  }
+
+  .viewfinder-wrap {
+    position: relative;
+    width: 100%;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #000;
+    aspect-ratio: 4/3;
+    border: 2px solid var(--border);
+  }
+
+  #video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transform: scaleX(1);
+  }
+
+  /* scan line animation */
+  .scan-line {
+    position: absolute;
+    left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--green), transparent);
+    box-shadow: 0 0 12px var(--green);
+    animation: scanMove 2s linear infinite;
+    display: none;
+    z-index: 10;
+  }
+  .scanning .scan-line { display: block; }
+  @keyframes scanMove {
+    0%   { top: 10%; }
+    100% { top: 90%; }
+  }
+
+  /* corner brackets */
+  .corner {
+    position: absolute;
+    width: 28px; height: 28px;
+    border-color: var(--green);
+    border-style: solid;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .corner.tl { top: 12px; left: 12px; border-width: 3px 0 0 3px; border-radius: 6px 0 0 0; }
+  .corner.tr { top: 12px; right: 12px; border-width: 3px 3px 0 0; border-radius: 0 6px 0 0; }
+  .corner.bl { bottom: 12px; left: 12px; border-width: 0 0 3px 3px; border-radius: 0 0 0 6px; }
+  .corner.br { bottom: 12px; right: 12px; border-width: 0 3px 3px 0; border-radius: 0 0 6px 0; }
+
+  /* overlay when processing */
+  .processing-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.65);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    z-index: 20;
+    display: none;
+  }
+  .processing-overlay.show { display: flex; }
+  .spinner {
+    width: 44px; height: 44px;
+    border: 3px solid var(--border);
+    border-top-color: var(--green);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .proc-text {
+    font-size: 0.85rem;
+    color: var(--green);
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+
+  #canvas { display: none; }
+
+  /* ── CAPTURE BUTTON ── */
+  .capture-area {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 14px 16px;
+  }
+
+  .btn-capture {
+    width: 72px; height: 72px;
+    border-radius: 50%;
+    border: 4px solid var(--green);
+    background: var(--green-glow);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .btn-capture:active { transform: scale(0.92); }
+  .btn-capture::after {
+    content: '';
+    width: 48px; height: 48px;
+    background: var(--green);
+    border-radius: 50%;
+    transition: all 0.15s;
+  }
+  .btn-capture:active::after { width: 40px; height: 40px; }
+  .btn-capture.disabled { opacity: 0.4; pointer-events: none; }
+
+  .cam-hint {
+    font-size: 0.78rem;
+    color: var(--muted);
+    text-align: center;
+    max-width: 160px;
+    line-height: 1.4;
+  }
+
+  /* camera toggle */
+  .btn-cam-switch {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 1.2rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+  }
+  .btn-cam-switch:active { transform: scale(0.9); }
+
+  /* ── DETECTED PRICE TOAST ── */
+  .price-toast {
+    position: fixed;
+    top: 80px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-20px);
+    background: var(--green);
+    color: #0d1b12;
+    font-family: 'Syne', sans-serif;
+    font-size: 1.4rem;
+    font-weight: 800;
+    padding: 12px 28px;
+    border-radius: 50px;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 999;
+    transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1);
+    white-space: nowrap;
+  }
+  .price-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  .price-toast.error {
+    background: var(--red);
+    color: #fff;
+    font-size: 1rem;
+  }
+
+  /* ── MANUAL INPUT ── */
+  .manual-row {
+    display: flex;
+    gap: 8px;
+    padding: 0 16px 12px;
+  }
+  .manual-wrap {
+    flex: 1;
+    position: relative;
+  }
+  .manual-prefix {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    color: var(--green);
+    font-size: 1rem;
+    pointer-events: none;
+  }
+  #manualInput {
+    width: 100%;
+    background: var(--card);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 12px 12px 30px;
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  #manualInput:focus { border-color: var(--green); }
+  #manualInput::placeholder { color: var(--muted); font-weight: 400; font-family: 'DM Sans', sans-serif; font-size: 0.9rem; }
+
+  #nameInput {
+    width: 100%;
+    background: var(--card);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.95rem;
+    outline: none;
+    transition: border-color 0.2s;
+    margin-bottom: 0;
+  }
+  #nameInput:focus { border-color: var(--green-dim); }
+  #nameInput::placeholder { color: var(--muted); }
+
+  .name-row {
+    padding: 0 16px 12px;
+  }
+
+  .btn-add {
+    background: var(--green);
+    color: #0d1b12;
+    border: none;
+    border-radius: 12px;
+    padding: 12px 18px;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 0.9rem;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
+  }
+  .btn-add:active { transform: scale(0.95); background: var(--green-dim); }
+
+  /* ── DIVIDER ── */
+  .section-label {
+    padding: 6px 16px 8px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* ── PRODUCT LIST ── */
+  .list-wrap {
+    padding: 0 16px;
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 32px 20px;
+    color: var(--muted);
+  }
+  .empty-state .icon { font-size: 2.8rem; margin-bottom: 10px; }
+  .empty-state p { font-size: 0.9rem; line-height: 1.5; }
+
+  .product-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--card);
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    animation: slideIn 0.3s cubic-bezier(0.34,1.4,0.64,1);
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(12px) scale(0.97); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .item-num {
+    width: 28px; height: 28px;
+    border-radius: 8px;
+    background: var(--green-glow);
+    border: 1px solid var(--green-dim);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Syne', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--green);
+    flex-shrink: 0;
+  }
+
+  .item-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .item-name {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .item-source {
+    font-size: 0.72rem;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .item-price {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--green);
+    flex-shrink: 0;
+  }
+
+  .btn-delete {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 1rem;
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 6px;
+    transition: color 0.2s;
+    flex-shrink: 0;
+  }
+  .btn-delete:active { color: var(--red); }
+
+  /* ── TOTALS BAR ── */
+  .totals-bar {
+    position: fixed;
+    bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 100%; max-width: 480px;
+    background: var(--surface);
+    border-top: 1.5px solid var(--border);
+    padding: 14px 20px 20px;
+    z-index: 150;
+  }
+
+  .totals-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .totals-label {
+    font-size: 0.8rem;
+    color: var(--muted);
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+  .totals-count {
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .totals-amount {
+    font-family: 'Syne', sans-serif;
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--green);
+    text-shadow: 0 0 20px rgba(74,222,128,0.3);
+    transition: all 0.3s;
+  }
+
+  .bottom-btns {
+    display: flex;
+    gap: 8px;
+  }
+  .btn-clear {
+    flex: 1;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1.5px solid var(--border);
+    background: none;
+    color: var(--muted);
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 600;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn-clear:active { border-color: var(--red); color: var(--red); }
+  .btn-share {
+    flex: 2;
+    padding: 10px;
+    border-radius: 10px;
+    border: none;
+    background: var(--green);
+    color: #0d1b12;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn-share:active { transform: scale(0.97); }
+
+  /* Budget bar */
+  .budget-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px 10px;
+  }
+  .budget-label {
+    font-size: 0.75rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  #budgetInput {
+    flex: 1;
+    background: var(--card);
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px 6px 22px;
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    font-size: 0.9rem;
+    font-weight: 700;
+    outline: none;
+    position: relative;
+  }
+  .budget-wrap { position: relative; flex: 1; }
+  .budget-prefix {
+    position: absolute;
+    left: 8px; top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.85rem;
+    color: var(--amber);
+    font-weight: 700;
+    pointer-events: none;
+    z-index:1;
+  }
+  .budget-bar-track {
+    height: 4px;
+    background: var(--border);
+    border-radius: 99px;
+    margin: 0 16px 4px;
+    overflow: hidden;
+  }
+  .budget-bar-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: var(--green);
+    transition: width 0.4s, background 0.3s;
+    width: 0%;
+  }
+  .budget-remaining {
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-align: right;
+    padding: 0 16px;
+    margin-bottom: 8px;
+  }
+
+  /* No camera fallback */
+  .no-camera {
+    background: var(--card);
+    border: 2px dashed var(--border);
+    border-radius: 20px;
+    aspect-ratio: 4/3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  .no-camera .icon { font-size: 2.5rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Escaner<span>Precio</span></div>
+  <div class="total-pill" id="headerTotal">$0.00</div>
+</header>
+
+<!-- TOAST -->
+<div class="price-toast" id="toast"></div>
+
+<!-- CAMERA -->
+<div class="camera-section">
+  <div class="viewfinder-wrap" id="viewfinderWrap">
+    <video id="video" playsinline autoplay muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="scan-line"></div>
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+    <div class="processing-overlay" id="procOverlay">
+      <div class="spinner"></div>
+      <div class="proc-text">Detectando precio…</div>
+    </div>
+  </div>
+</div>
+
+<!-- CAPTURE CONTROLS -->
+<div class="capture-area">
+  <button class="btn-cam-switch" id="btnSwitch" title="Cambiar cámara">🔄</button>
+  <button class="btn-capture" id="btnCapture" title="Capturar precio"></button>
+  <div class="cam-hint">Apunta al precio y presiona el botón</div>
+</div>
+
+<!-- MANUAL INPUT -->
+<div class="name-row">
+  <input type="text" id="nameInput" placeholder="Nombre del producto (opcional)" maxlength="40">
+</div>
+<div class="manual-row">
+  <div class="manual-wrap">
+    <span class="manual-prefix">$</span>
+    <input type="number" id="manualInput" placeholder="O escribe el precio aquí" step="0.01" min="0">
+  </div>
+  <button class="btn-add" id="btnAdd">+ Agregar</button>
+</div>
+
+<!-- BUDGET -->
+<div class="budget-row">
+  <span class="budget-label">🎯 Presupuesto:</span>
+  <div class="budget-wrap">
+    <span class="budget-prefix">$</span>
+    <input type="number" id="budgetInput" placeholder="0.00" style="padding-left:22px;width:100%;background:var(--card);border:1.5px solid var(--border);border-radius:8px;padding:6px 10px 6px 22px;color:var(--text);font-family:'Syne',sans-serif;font-size:0.9rem;font-weight:700;outline:none;" min="0" step="0.01">
+  </div>
+</div>
+<div class="budget-bar-track"><div class="budget-bar-fill" id="budgetFill"></div></div>
+<div class="budget-remaining" id="budgetRemaining"></div>
+
+<!-- LIST -->
+<div class="section-label">Lista de compras</div>
+<div class="list-wrap" id="listWrap">
+  <div class="empty-state">
+    <div class="icon">🛒</div>
+    <p>Aún no has agregado productos.<br>¡Apunta la cámara a un precio y presiona capturar!</p>
+  </div>
+</div>
+
+<!-- TOTALS BAR -->
+<div class="totals-bar">
+  <div class="totals-row">
+    <div>
+      <div class="totals-label">TOTAL</div>
+      <div class="totals-count" id="itemCount">0 productos</div>
+    </div>
+    <div class="totals-amount" id="totalDisplay">$0.00</div>
+  </div>
+  <div class="bottom-btns">
+    <button class="btn-clear" id="btnClear">🗑 Limpiar</button>
+    <button class="btn-share" id="btnShare">📋 Compartir lista</button>
+  </div>
+</div>
+
+<script>
+// ── STATE ──
+let items = JSON.parse(localStorage.getItem('escaner_items') || '[]');
+let total = items.reduce((s, i) => s + i.price, 0);
+let stream = null;
+let facingMode = 'environment';
+let scanning = false;
+let worker = null;
+
+// ── INIT ──
+async function init() {
+  renderList();
+  updateTotals();
+  await startCamera();
+  initTesseract();
+}
+
+// ── CAMERA ──
+async function startCamera() {
+  try {
+    if (stream) { stream.getTracks().forEach(t => t.stop()); }
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } }
+    });
+    const video = document.getElementById('video');
+    video.srcObject = stream;
+    await video.play();
+  } catch (e) {
+    document.getElementById('viewfinderWrap').innerHTML = `
+      <div class="no-camera">
+        <div class="icon">📷</div>
+        <div>No se pudo acceder a la cámara.</div>
+        <div style="font-size:0.78rem">Usa el campo de texto para ingresar precios</div>
+      </div>`;
+    document.getElementById('btnCapture').classList.add('disabled');
+    document.getElementById('btnSwitch').style.display = 'none';
+  }
+}
+
+document.getElementById('btnSwitch').addEventListener('click', () => {
+  facingMode = facingMode === 'environment' ? 'user' : 'environment';
+  startCamera();
+});
+
+// ── TESSERACT ──
+async function initTesseract() {
+  try {
+    worker = await Tesseract.createWorker('spa+eng');
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789.,$€£¥,/ ' });
+  } catch(e) { console.warn('OCR init error', e); }
+}
+
+// ── CAPTURE ──
+document.getElementById('btnCapture').addEventListener('click', capturePrice);
+
+async function capturePrice() {
+  if (scanning) return;
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  if (!video.srcObject) return;
+
+  scanning = true;
+  document.getElementById('btnCapture').classList.add('disabled');
+  document.getElementById('viewfinderWrap').classList.add('scanning');
+  document.getElementById('procOverlay').classList.add('show');
+
+  // Draw frame to canvas
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0);
+
+  // Preprocess: center crop + contrast
+  const cropW = canvas.width * 0.8;
+  const cropH = canvas.height * 0.5;
+  const cropX = (canvas.width - cropW) / 2;
+  const cropY = (canvas.height - cropH) / 2;
+
+  const cropCanvas = document.createElement('canvas');
+  cropCanvas.width = cropW * 2; cropCanvas.height = cropH * 2;
+  const cCtx = cropCanvas.getContext('2d');
+  cCtx.filter = 'contrast(2) brightness(1.2) grayscale(1)';
+  cCtx.drawImage(canvas, cropX, cropY, cropW, cropH, 0, 0, cropW * 2, cropH * 2);
+
+  try {
+    let price = null;
+    if (worker) {
+      const { data: { text } } = await worker.recognize(cropCanvas);
+      price = extractPrice(text);
+    }
+
+    if (price !== null) {
+      const name = document.getElementById('nameInput').value.trim() || autoName();
+      addItem(name, price, '📷 Cámara');
+      showToast(`+$${price.toFixed(2)}`, false);
+      document.getElementById('nameInput').value = '';
+    } else {
+      showToast('No detecté un precio. Intenta de nuevo', true);
+    }
+  } catch(e) {
+    showToast('Error al procesar. Usa el campo manual.', true);
+  }
+
+  scanning = false;
+  document.getElementById('btnCapture').classList.remove('disabled');
+  document.getElementById('viewfinderWrap').classList.remove('scanning');
+  document.getElementById('procOverlay').classList.remove('show');
+}
+
+function extractPrice(text) {
+  // Match price patterns: 1,234.56 | 1234.56 | 12.5 | $12.50
+  const patterns = [
+    /\$?\s*(\d{1,4}[.,]\d{2,3}[.,]\d{2})/g,  // 1,234.56
+    /\$?\s*(\d{1,5}[.,]\d{1,2})/g,             // 12.50 or 12,50
+    /\$?\s*(\d{2,6})/g                          // plain integer
+  ];
+  for (const pat of patterns) {
+    const matches = [...text.matchAll(pat)];
+    if (matches.length > 0) {
+      const raw = matches[0][1].replace(/,/g, '.').replace(/\.(?=.*\.)/g, '');
+      const val = parseFloat(raw);
+      if (!isNaN(val) && val > 0 && val < 100000) return val;
+    }
+  }
+  return null;
+}
+
+function autoName() {
+  const emojis = ['🥩','🥦','🥛','🧀','🍎','🥚','🧴','🍞','🧃','🍫','🥫','🧹'];
+  return 'Producto ' + (items.length + 1) + ' ' + emojis[items.length % emojis.length];
+}
+
+// ── MANUAL ADD ──
+document.getElementById('btnAdd').addEventListener('click', () => {
+  const val = parseFloat(document.getElementById('manualInput').value);
+  if (!val || val <= 0) { showToast('Ingresa un precio válido', true); return; }
+  const name = document.getElementById('nameInput').value.trim() || autoName();
+  addItem(name, val, '✍️ Manual');
+  document.getElementById('manualInput').value = '';
+  document.getElementById('nameInput').value = '';
+  showToast(`+$${val.toFixed(2)}`, false);
+});
+
+document.getElementById('manualInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('btnAdd').click();
+});
+
+// ── ITEMS ──
+function addItem(name, price, source) {
+  const item = { id: Date.now(), name, price, source };
+  items.unshift(item);
+  total += price;
+  save();
+  renderList();
+  updateTotals();
+}
+
+function deleteItem(id) {
+  const idx = items.findIndex(i => i.id === id);
+  if (idx === -1) return;
+  total -= items[idx].price;
+  items.splice(idx, 1);
+  save();
+  renderList();
+  updateTotals();
+}
+
+function save() {
+  localStorage.setItem('escaner_items', JSON.stringify(items));
+}
+
+// ── RENDER ──
+function renderList() {
+  const wrap = document.getElementById('listWrap');
+  if (items.length === 0) {
+    wrap.innerHTML = `<div class="empty-state"><div class="icon">🛒</div><p>Aún no has agregado productos.<br>¡Apunta la cámara a un precio y presiona capturar!</p></div>`;
+    return;
+  }
+  wrap.innerHTML = items.map((item, i) => `
+    <div class="product-item" id="item-${item.id}">
+      <div class="item-num">${items.length - i}</div>
+      <div class="item-info">
+        <div class="item-name">${escHtml(item.name)}</div>
+        <div class="item-source">${item.source}</div>
+      </div>
+      <div class="item-price">$${item.price.toFixed(2)}</div>
+      <button class="btn-delete" onclick="deleteItem(${item.id})">✕</button>
+    </div>
+  `).join('');
+}
+
+function updateTotals() {
+  const t = items.reduce((s, i) => s + i.price, 0);
+  total = t;
+  const fmt = `$${t.toFixed(2)}`;
+  document.getElementById('totalDisplay').textContent = fmt;
+  document.getElementById('headerTotal').textContent = fmt;
+  document.getElementById('itemCount').textContent = `${items.length} producto${items.length !== 1 ? 's' : ''}`;
+
+  // bump animation
+  const pill = document.getElementById('headerTotal');
+  pill.classList.add('bump');
+  setTimeout(() => pill.classList.remove('bump'), 300);
+
+  updateBudget();
+}
+
+// ── BUDGET ──
+document.getElementById('budgetInput').addEventListener('input', updateBudget);
+
+function updateBudget() {
+  const budget = parseFloat(document.getElementById('budgetInput').value) || 0;
+  const fill = document.getElementById('budgetFill');
+  const rem = document.getElementById('budgetRemaining');
+
+  if (budget <= 0) {
+    fill.style.width = '0%';
+    rem.textContent = '';
+    return;
+  }
+
+  const pct = Math.min((total / budget) * 100, 100);
+  fill.style.width = pct + '%';
+  fill.style.background = pct > 90 ? '#f87171' : pct > 70 ? '#fbbf24' : '#4ade80';
+
+  const remaining = budget - total;
+  if (remaining >= 0) {
+    rem.textContent = `Te quedan $${remaining.toFixed(2)} del presupuesto`;
+    rem.style.color = pct > 80 ? '#fbbf24' : 'var(--muted)';
+  } else {
+    rem.textContent = `⚠️ Excediste el presupuesto por $${Math.abs(remaining).toFixed(2)}`;
+    rem.style.color = '#f87171';
+  }
+}
+
+// ── CLEAR ──
+document.getElementById('btnClear').addEventListener('click', () => {
+  if (items.length === 0) return;
+  if (confirm(`¿Limpiar todos los ${items.length} productos?`)) {
+    items = []; total = 0;
+    save(); renderList(); updateTotals();
+  }
+});
+
+// ── SHARE ──
+document.getElementById('btnShare').addEventListener('click', () => {
+  if (items.length === 0) { showToast('No hay productos aún', true); return; }
+  const lines = items.slice().reverse().map((it, i) =>
+    `${i+1}. ${it.name} — $${it.price.toFixed(2)}`
+  );
+  const text = `🛒 Lista de Compras\n\n${lines.join('\n')}\n\n💰 TOTAL: $${total.toFixed(2)}`;
+  if (navigator.share) {
+    navigator.share({ title: 'Lista de Compras', text });
+  } else {
+    navigator.clipboard.writeText(text).then(() => showToast('¡Lista copiada!', false));
+  }
+});
+
+// ── TOAST ──
+function showToast(msg, isError) {
+  const toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.className = 'price-toast' + (isError ? ' error' : '') + ' show';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toast.classList.remove('show'), 2200);
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+init();
+</script>
+</body>
+</html>
